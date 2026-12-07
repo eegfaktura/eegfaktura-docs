@@ -44,15 +44,10 @@ flowchart LR
 |---|---|---|
 | **eegfaktura-backend** | saved text or built-in default → gRPC `SendMailService` → eda-xp SMTP | metering-point **activation** ("Aktivierung im Serviceportal"), **completion** ("Dein Zählpunkt ist aktiv"), **inactive** ("Dein Zählpunkt ist nicht mehr Teil der Energiegemeinschaft"); ZP list Excel to the EEG office address (`SendMailWithAttachment`) |
 | billing | saved text (`billing-document`) or built-in default → its **own** `JavaMailSender`/SMTP (`MAIL_*` env) → in-cluster relay (`eegfaktura-mailbrake` in the GitOps manifests, `eegfaktura-postfix` in docker-compose) | billing documents (PDF attached) |
-| energystore | gRPC `ExcelAdminService.SendExcel` on eda-xp's port 9093 — **currently broken**: eda-xp does not implement `ExcelAdminService` | energy Excel report to the requesting user (`POST /eeg/{ecid}/excel/export/{year}/{month}`) |
 | keycloak | its own SMTP (configured on the instance; not in `realm/EEGFaktura.yaml`) | password reset, e-mail verification, the "set your password" mail that admin-backend triggers for new accounts (`executeActionsEmail(UPDATE_PASSWORD)`) |
 
-backend and energystore use the gRPC hop through `eda-xp` (energystore's currently fails, see below); billing and keycloak talk SMTP
-directly.
-
-!!! note "energystore's Excel mail has no server"
-    eda-xp's gRPC server registers only `SendMailService` and `RegisterPontonService`; it does
-    not implement `ExcelAdminService`, so energystore's `SendExcel` call fails.
+backend uses the gRPC hop through `eda-xp`; billing and keycloak talk SMTP directly. energystore sends no mail since
+1.14.0 (its mail export route, whose gRPC service eda-xp never implemented, was removed).
 
 backend (`consent-request`, `zp-active`, `zp-inactive`) and billing (`billing-document`, since
 billing 1.2.0) keep the editable texts in their own tables (`base.mail_template`,
