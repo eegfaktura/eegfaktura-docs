@@ -26,7 +26,7 @@ Also known as `eda-xp-connector` (sbt `packageName`) or `xp-adapter` in legacy c
 - Publish the enriched `EbMsMessage` to MQTT
 - Take requests from the backend on MQTT `eda/request`, assign message/conversation ids, store the conversation and send the request
 - Forward inbound messages of a community that moved to another zone (see below)
-- gRPC services for the backend/admin: tenant registration (`RegisterPontonService`), member mails (`SendMailService`). `ExcelAdminService` is defined in `excel.proto` but **not** registered in `AdminServer.scala` — energystore's Excel-export mail call to it fails
+- gRPC services for the backend/admin: tenant registration (`RegisterPontonService`), member mails (`SendMailService`). `ExcelAdminService` is defined in `excel.proto` but **not** registered in `AdminServer.scala`; its only caller, energystore's Excel-export mail, was removed in energystore 1.14.0
 
 ## Inbound pipeline
 

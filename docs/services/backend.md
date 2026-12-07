@@ -62,7 +62,7 @@ A missing or malformed bearer token gives 403, a token that fails verification 4
 
 ## EDA subscriptions
 
-The backend subscribes to `eda/response/+/protocol/#` (EDA messages), `eda/response/+/command/#` (commands from eda-xp: `pontononlinestate` sets the EEG online flag, `register-eeg` creates an EEG) and `eda/response/error`; outbound EDA requests are published to `eda/request`. The protocol handler list is hard-coded at startup. Anything not in the list is dropped silently (broker publishes succeed but no consumer reads). A panic in a handler is recovered and only that message is dropped.
+The backend subscribes to `eda/response/+/protocol/#` (EDA messages), `eda/response/+/command/#` (commands from eda-xp: `pontononlinestate` sets the EEG online flag; `register-eeg`, which had no sender, is ignored like any unknown command since 1.27.0 — communities are registered through gRPC `RegisterEegService`) and `eda/response/error`; outbound EDA requests are published to `eda/request`. The protocol handler list is hard-coded at startup. Anything not in the list is dropped silently (broker publishes succeed but no consumer reads). A panic in a handler is recovered and only that message is dropped.
 
 When a community has moved to another zone, eda-xp forwards its inbound Ponton messages to that zone's adapter (`app.forward`, eda-xp 1.0.9); this zone's backend then receives no MQTT messages for that community.
 

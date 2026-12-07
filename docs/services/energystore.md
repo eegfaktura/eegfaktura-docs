@@ -115,10 +115,13 @@ The customer SPA addresses energystore per EC; the tenant comes from a header (s
 | POST | `/eeg/v2/{ecid}/summary` | period summary |
 | POST | `/eeg/v2/{ecid}/billing-check` | checks before billing (L3 quarter hours, gaps, community totals); read only |
 | GET | `/eeg/{ecid}/lastRecordDate` | end of the last stored period |
-| POST | `/eeg/{ecid}/excel/export/{year}/{month}` | energy export, sent by mail via gRPC `ExcelAdminService` on eda-xp — eda-xp declares that service in `excel.proto` but does not implement it, so the mail is not sent |
-| POST | `/eeg/{ecid}/excel/report/download` | energy export as XLSX download |
+| POST | `/eeg/{ecid}/excel/report/download` | energy export as XLSX download; with `"summaryOnly": true` only the sheet „Summary“, without „Energiedaten“ (since 1.14.0) |
 
 Two further routes, `POST /query/rawdata` and `POST /query/{ecid}/metadata`, use Basic auth (`ProtectApi`, see [Auth](#auth)). GraphQL (`/query`) offers the query `lastEnergyDate` and the mutation `singleUpload` (Excel import).
+
+The mail export `POST /eeg/{ecid}/excel/export/{year}/{month}` and the setting `services.mail-server` were removed in 1.14.0 (the eda-xp side of the gRPC `ExcelAdminService` never existed, so the mail was never sent).
+
+**Quality of sums** (since 1.14.0, ebUtilities rule ES-15): the quality of a sum is the worst quality (L1 < L2 < L3) of all values that went into it, over every value column of every consumer and producer. `qoVConsumer`/`qoVProducer` of `/summary`, `/intra-day-report`, `/load-curve-report`, `/combined-report` and the `qov` of `raw?f=agg(…)` report 1 for all-L1 data, 3 as soon as one value is L3, and 0 for a sum without any value with a quality. A missing value of a participating metering point does not count. The stored day sums were recomputed for this rule on first read (`daySumVersion` 4).
 
 Since 1.7.0 the participant report accepts up to two time windows per metering point (`timeWindows: [{key: T1|T2, from: "HH:MM", to: "HH:MM"}]`, 15-min raster); the response then carries per-window sums (`report.buckets: [{key: BASE|T1|T2, kWh}]`). Invalid windows → 400. energystore has no tariff or price knowledge.
 
@@ -156,7 +159,6 @@ Config is loaded via viper from `config.yaml` (under `-configPath`) and overridd
 | `ENERGYSTORE_PERSISTENCE_VLOGGC_ENABLED` | value-log GC on/off (default `false`) |
 | `ENERGYSTORE_PERSISTENCE_VLOGGC_DRYRUN` | only log what a run would do (default `false`) |
 | `ENERGYSTORE_PERSISTENCE_VLOGGC_WINDOW`, `…_CHECKEVERY`, `…_DISCARDRATIO`, `…_PROBERATIO`, `…_MINVLOGMB`, `…_MAXGBPERRUN` | GC window (`02:00-04:30`, Europe/Vienna), check interval (`10m`), discard ratio (`0.5`), probe ratio (`0.1`), minimum value-log size (`100` MB), budget per run (`50` GB) |
-| `ENERGYSTORE_SERVICES_MAIL-SERVER` | gRPC address of the eda-xp mail service (config key `services.mail-server`; the env name keeps the hyphen) |
 | `ENERGYSTORE_SERVICES_MASTER-SERVER` | gRPC address of the backend masterdata service (config key `services.master-server`) |
 | `ENERGYSTORE_SERVICES_BACKEND-API` | HTTP address of the backend for the member check (config key `services.backend-api`; empty: per-meter requests of members get 503) |
 | `PORT` | HTTP listen port (default 8080, read directly) |
