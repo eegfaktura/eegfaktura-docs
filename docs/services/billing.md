@@ -36,6 +36,7 @@ All under `/api/**`, every call needs a bearer token with `EEG_ADMIN` and a `Ten
 | `GET /api/billingRuns/{tenantId}/{clearingPeriodType}/{clearingPeriodIdentifier}` | look up the run of a period |
 | `GET /api/billingRuns/tenant/{tenantId}/settlementState` | final periods (runs with documents) and running periods; web passes it to the backend's settlement-interval change |
 | `GET /api/billingRuns/tenant/{tenantId}/mailReports` | send reports of the community's last mail runs, see [Send report](#send-report) |
+| `GET /api/billingRuns/{id}/mailReport` | send report of one run (since 1.18.0), see [Send report](#send-report) |
 | `GET /api/billingRuns/{id}/participantAmounts`, `…/billingDocuments`, `…/billingDocuments/xlsx`, `…/billingDocuments/archive` | per-member amounts, documents, XLSX export, ZIP of the PDFs |
 | `GET /api/billingRuns/{id}/billingDocuments/sendmail` | mail all documents of the run (see [Mail status](#mail-status)) |
 | `DELETE /api/billingRuns/{id}` | delete a run with its preview documents; `409` for a running run or one with final documents |
@@ -85,6 +86,8 @@ Since 1.17.0 every mail run stores the outcome per document: `billing_document.m
 - **Result:** a list with at most **20** runs of the community that have at least one outcome, newest first. Runs mailed before 1.17.0 have no outcome and are not listed.
 - **Fields per run:** `billingRunId`, `clearingPeriodType`, `clearingPeriodIdentifier`, `mailStatus` (`SENT`, `FAILED`, `IN PROGRESS`), `sentAt` (a wall clock without offset, UTC), `domainCheck` (`CHECKED`, `UNAVAILABLE`, `OFF`), `documents`, `handedOver`, `notSent`, and `problems`.
 - **`problems`:** the documents that were not handed over, and those handed over with parts of an address list left out. Each has `participantNumber`, `name`, `email`, `outcome` (`INVALID_ADDRESS`, `NO_MAIL_DOMAIN`, `FAILED`, or `HANDED_OVER` together with a `detail`) and `detail`.
+
+`GET /api/billingRuns/{id}/mailReport` (since 1.18.0): the report of one run, the same object as its entry in `mailReports`, also for runs older than the last 20. The tenant is checked through the run, like the other per-run endpoints. 404 when the run does not exist or no document of the run has an outcome. A run of another community is refused like on the other per-run endpoints (today 500 with `AccessDeniedException`). The web reads it for the send-report button on the billing run.
 
 ### Domain check
 
