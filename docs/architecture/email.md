@@ -54,7 +54,7 @@ billing 1.2.0) keep the editable texts in their own tables (`base.mail_template`
 `billingj.billing_mail_template`) with the same schema and API (`/eeg/mailtemplates`,
 `/api/mailtemplates`) and the same policy file `mail-html-policy.json` (see
 [Templates & conventions](#templates-conventions) below). billing sends with the `MAIL_NO_REPLY_TO`
-sender and `Cc:` the issuer, as multipart/alternative with a plain-text part and
+sender and, only when the EEG's billing setting `ccToEeg` is on (default off since billing 1.17.0), `Cc:` the issuer, as multipart/alternative with a plain-text part and
 `Auto-Submitted: auto-generated`.
 
 ## Recipient address handling

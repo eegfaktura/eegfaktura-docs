@@ -69,6 +69,8 @@ Caddy in the customer-web container does **not** proxy these. The Ingress (typic
 
 ## Billing run (since 1.8.0)
 
+- Since web 1.38.0 the messages page also lists the send reports of the last billing mail runs (`GET /cash/api/billingRuns/tenant/<tenant>/mailReports`, see [services/billing](billing.md#send-report)), and the billing-settings card has the two switches `ccToEeg` and `printIssuerPhone`. Without the matching billing release the report is not shown and the switches show their defaults.
+
 - The run starts asynchronously: `POST /cash/api/billing` answers `202` (or `409` if a run is already active) with the run id; the SPA polls `GET /cash/api/billingRuns/{id}` every 2 s until `DONE`/`NEW` (preview) or `FAILED`, and shows the run's persisted `errorSummary` on failure. Opening the billing panel while a run is `RUNNING` attaches to that run.
 - Time-of-use tariffs (ZVT): for tariffs in mode "Zeitbasiert" the SPA sends the tariff time windows with the energystore report request, receives per-window sums (`buckets`) per metering point, and forwards buckets plus the windows echoed by energystore to billing. Simple tariffs never carry buckets.
 

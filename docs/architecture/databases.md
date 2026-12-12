@@ -145,16 +145,16 @@ The message history view in the customer SPA comes from the backend (`base.proce
 
 | Table | Purpose |
 |-------|---------|
-| `billing_config` | per-tenant document texts, number ranges, header/footer images, custom template |
-| `billing_run` | the per-period run with `run_status`, `mail_status`, `sepa_status`, `error_summary`; unique per `(tenant_id, clearing_period_type, clearing_period_identifier)` |
-| `billing_document` | individual generated invoices / credit notes (issuer and recipient data copied in) |
+| `billing_config` | per-tenant document texts, number ranges, header/footer images, custom template, switches `cc_to_eeg` (default false) and `print_issuer_phone` (default true) |
+| `billing_run` | the per-period run with `run_status`, `mail_status`, `sepa_status`, `error_summary`, `mail_domain_check`; unique per `(tenant_id, clearing_period_type, clearing_period_identifier)` |
+| `billing_document` | individual generated invoices / credit notes (issuer and recipient data copied in); `mail_outcome`, `mail_outcome_at`, `mail_outcome_detail` per mail run |
 | `billing_document_item` | line items, per metering point (`metering_point_id`, tariff fields) |
 | `billing_document_number` | document number sequences per tenant |
 | `billing_document_file`, `file_data` | generated PDFs and images; the bytes are stored in `file_data.data` (large object `oid`) |
 | `billing_mail_template`, `billing_mail_template_file` | member mail text `billing-document` and its images |
 | `billing_joining_fee_record` | joining fee charged later or marked as paid outside eegfaktura |
 
-`billing_run.mail_status`: `sendAllBillingDocuments` sets it to `IN PROGRESS`, then `SENT` when mails went out, or `FAILED` when no mail went out; only a `FAILED` run can be sent again. A send always targets **all** documents of the run.
+`billing_run.mail_status`: `sendAllBillingDocuments` sets it to `IN PROGRESS`, then `SENT` when mails went out, or `FAILED` when no mail went out; only a `FAILED` run can be sent again. A send always targets **all** documents of the run. Since billing 1.17.0 the outcome per document and the state of the domain check per run are stored too (see [services/billing](../services/billing.md#send-report)).
 
 ## Energy data — energystore + BadgerDB
 
