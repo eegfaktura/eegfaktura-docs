@@ -35,10 +35,11 @@ All under `/api/**`, every call needs a bearer token with `EEG_ADMIN` and a `Ten
 | `GET /api/billingRuns/{id}` | run status (polled by the web), `errorSummary`, mail status / protocol |
 | `GET /api/billingRuns/{tenantId}/{clearingPeriodType}/{clearingPeriodIdentifier}` | look up the run of a period |
 | `GET /api/billingRuns/tenant/{tenantId}/settlementState` | final periods (runs with documents) and running periods; web passes it to the backend's settlement-interval change |
+| `GET /api/billingRuns/tenant/{tenantId}/mailReports` | send reports of the community's last mail runs, see [Send report](#send-report) |
 | `GET /api/billingRuns/{id}/participantAmounts`, `…/billingDocuments`, `…/billingDocuments/xlsx`, `…/billingDocuments/archive` | per-member amounts, documents, XLSX export, ZIP of the PDFs |
 | `GET /api/billingRuns/{id}/billingDocuments/sendmail` | mail all documents of the run (see [Mail status](#mail-status)) |
 | `DELETE /api/billingRuns/{id}` | delete a run with its preview documents; `409` for a running run or one with final documents |
-| `/api/billingConfigs/**` | per-EEG document settings incl. logo / footer image upload |
+| `/api/billingConfigs/**` | per-EEG document settings incl. logo / footer image upload and the switches `ccToEeg` / `printIssuerPhone` (see [Document templates](#document-templates)) |
 | `GET /api/billingDocuments/tenant/{tenantId}/joiningFeeState`, `PUT` / `DELETE …/participants/{participantId}/joiningFee` | joining fee state of the members, charge later / paid outside eegfaktura |
 | `/api/mailtemplates/**` | member mail text `billing-document` (same schema as the backend: list, get, PUT, DELETE, files, preview, test) |
 | `/api/billingDocuments/**`, `/api/billingDocumentFiles/**`, `/api/billingDocumentItems/**`, `/api/billingDocumentNumbers/**`, `/api/fileData/{id}` | read / delete individual records |
@@ -71,6 +72,29 @@ Each `billing_run` has a `mail_status` field: `sendmail` sets it to `IN PROGRESS
 A run with some failed mails stays `SENT`; there is no per-recipient re-send.
 
 Mail path and address handling: see [Architecture / Notification e-mail](../architecture/email.md).
+
+**Copy to the EEG only with `ccToEeg`:** the member mail carries the EEG's address (`issuer_mail` of the document) in `Cc:` only when the per-EEG setting `ccToEeg` is on. The setting is read once per mail run, at send time. It defaults to **off**, so since 1.17.0 no EEG gets a copy unless it switches it on (before, every mail was copied). The address stored on the document, and so on the PDF, does not change.
+
+### Send report
+
+Since 1.17.0 every mail run stores the outcome per document: `billing_document.mail_outcome` is `HANDED_OVER`, `INVALID_ADDRESS`, `NO_MAIL_DOMAIN` or `FAILED`, with `mail_outcome_at` and a short German `mail_outcome_detail`. A new send overwrites the outcome. `HANDED_OVER` means the mail server accepted the mail, not that it was delivered (delivery status is not part of this stage).
+
+`GET /api/billingRuns/tenant/{tenantId}/mailReports`:
+
+- **Auth:** like the other endpoints (`EEG_ADMIN`, `Tenant` header); the tenant of the path is checked against the token like `settlementState` (`TenantContext.validateTenant`).
+- **Result:** a list with at most **20** runs of the community that have at least one outcome, newest first. Runs mailed before 1.17.0 have no outcome and are not listed.
+- **Fields per run:** `billingRunId`, `clearingPeriodType`, `clearingPeriodIdentifier`, `mailStatus` (`SENT`, `FAILED`, `IN PROGRESS`), `sentAt` (a wall clock without offset, UTC), `domainCheck` (`CHECKED`, `UNAVAILABLE`, `OFF`), `documents`, `handedOver`, `notSent`, and `problems`.
+- **`problems`:** the documents that were not handed over, and those handed over with parts of an address list left out. Each has `participantNumber`, `name`, `email`, `outcome` (`INVALID_ADDRESS`, `NO_MAIL_DOMAIN`, `FAILED`, or `HANDED_OVER` together with a `detail`) and `detail`.
+
+### Domain check
+
+Before a mail run billing asks the DNS, once per distinct domain and run, whether the domain takes mail (MX, else A/AAAA; NXDOMAIN, neither, or a Null-MX means no). Only a sure "no" keeps an address back: the document gets `NO_MAIL_DOMAIN`, or the address is left out of an address list. A timeout or DNS error never stops a mail.
+
+`billing_run.mail_domain_check` stores the state of the run: `CHECKED`, `OFF` (switched off by `BILLING_MAIL_DOMAIN_CHECK=false`) or `UNAVAILABLE`. A self-test per run (MX of the domain of `MAIL_NO_REPLY_TO`) and the time budget `BILLING_MAIL_DOMAIN_CHECK_BUDGET_SECONDS` can set `UNAVAILABLE`; the remaining domains then count as accepting mail. An internal sender domain without MX therefore makes every run `UNAVAILABLE`. The check uses the JDK's JNDI DNS provider, no extra dependency.
+
+Effects on the protocol: a member whose addresses are all invalid, or all on a domain without mail, is not passed to the mail server. In `send_mail_protocol` such a member is a `FEHLER` line, a dropped part of an address list adds `(nicht zugestellt, Domain nimmt keine Mails an: …)` to the line, and a run in which every member is on a dead domain ends `FAILED` (so it can be sent again).
+
+**Test and staging environments:** members with addresses on `example.com` / `example.org`, `.local`, `.test` or `.invalid` have no MX (Null-MX or NXDOMAIN), so their mails would not reach a catcher such as Mailpit. Set `BILLING_MAIL_DOMAIN_CHECK=false` there.
 
 ## Auth
 
@@ -124,8 +148,8 @@ Owns schema `billingj`. Key tables:
 
 | Table | Holds |
 |-------|-------|
-| `billing_run` | one row per (EEG, period); `run_status`, `error_summary`, `mail_status`, `send_mail_protocol` |
-| `billing_document` | invoices, credit notes, information statements |
+| `billing_run` | one row per (EEG, period); `run_status`, `error_summary`, `mail_status`, `send_mail_protocol`, `mail_domain_check` |
+| `billing_document` | invoices, credit notes, information statements; `mail_outcome`, `mail_outcome_at`, `mail_outcome_detail` of the last mail hand-over |
 | `billing_document_item` | per-Zählpunkt (and per-member) line items |
 | `billing_document_file`, `file_data` | generated PDFs and uploaded images (`oid` blobs) |
 | `billing_document_number` | document number sequences per tenant |
@@ -135,7 +159,7 @@ Owns schema `billingj`. Key tables:
 
 Master data is read through the backend's view `base.billing_masterdata` (mapped read-only via `@Subselect`), filtered by `tenant_id` — a cross-schema SQL dependency on the backend.
 
-Migrations are Flyway (`src/main/resources/db/migration`, `V1_0` … `V1_20`). There is no baseline-on-migrate: pre-existing `billingj` tables without Flyway history make the start fail (see [Architecture / Databases](../architecture/databases.md)).
+Migrations are Flyway (`src/main/resources/db/migration`, `V1_0` … `V1_23`). There is no baseline-on-migrate: pre-existing `billingj` tables without Flyway history make the start fail (see [Architecture / Databases](../architecture/databases.md)).
 
 ## Document templates
 
@@ -146,6 +170,10 @@ Per-EEG configuration for billing documents (`billingj.billing_config`, one row 
 - footer text
 - header (logo) and footer image
 - number of digits in document number
+- `cc_to_eeg` (`ccToEeg`, default `false`): copy of every document mail to the EEG
+- `print_issuer_phone` (`printIssuerPhone`, default `true`): print the EEG phone number on new documents and in the contact block of the mail; existing documents do not change
+
+Flyway `V1_23` adds these two columns to `billing_config`, the three `mail_outcome*` columns to `billing_document` and `mail_domain_check` to `billing_run`. Existing rows get `cc_to_eeg = false` and `print_issuer_phone = true`; earlier mail runs keep empty outcomes. The two fields are part of the `BillingConfig` GET/PUT: a PUT without one of them keeps the stored value, so an older web keeps working.
 
 These are managed in the web UI ("Abrechnungseinstellungen") through `/api/billingConfigs`. Without a row the built-in defaults apply. The PDF layout is `BillingDocumentDefaultTemplate.jrxml`; items are grouped per metering point with a subtotal for blocks of two or more positions.
 
@@ -164,7 +192,9 @@ These are the variables the application actually reads (`application.properties`
 | `MAIL_HOST`, `MAIL_PORT` | SMTP server for sending billing mails |
 | `MAIL_USER`, `MAIL_PASSWORD` | SMTP credentials |
 | `MAIL_SMTP_AUTH`, `MAIL_SMTP_STARTTLS_ENABLE` | SMTP auth / STARTTLS toggles (defaults `true` / `false`) |
-| `MAIL_NO_REPLY_TO` | sender address, also used for the Message-ID domain (default `no-reply@eegfaktura.at`) |
+| `MAIL_NO_REPLY_TO` | sender address, also used for the Message-ID domain and for the self-test of the domain check (default `no-reply@eegfaktura.at`) |
+| `BILLING_MAIL_DOMAIN_CHECK` | `true` (default): ask the DNS before a mail run whether the domain of each address takes mail, see [Domain check](#domain-check). `false` for networks without outgoing DNS queries and for test environments with `example.*`, `.local`, `.test`, `.invalid` addresses |
+| `BILLING_MAIL_DOMAIN_CHECK_BUDGET_SECONDS` | time budget for the DNS questions of one mail run (default `30`; a domain whose name server does not answer costs about 6 s). When used up, the remaining domains are not asked and the run is stored as `UNAVAILABLE`. `0` = no lookups |
 | `HOST_PORT` | HTTP listen port (default `8080`) |
 | `SPRINGDOC_ENABLED` | API docs and Swagger UI (default `false`) |
 | `LOG_LEVEL`, `LOG_FORMAT`, `DEPLOYMENT_ENVIRONMENT` | log level (default `info`), `json` (default) or `text`, environment name on every log line |
