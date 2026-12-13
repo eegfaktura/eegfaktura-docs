@@ -21,6 +21,7 @@ The central Go service. Owns the master-data domain (participants, metering poin
 - Process-history append: every EDA message the backend receives over MQTT (including the echo of its own requests) is logged to `base.processhistory`; UI actions are not
 - Member-self lookups: matches the JWT `email` claim (case-insensitive) against the participant's e-mail
 - Member mails via eda-xp's gRPC `SendMailService`: consent request (`consent-request`), metering point active (`zp-active`), metering point no longer part of the community (`zp-inactive`), metering-point list (Excel attachment). The texts of the three member mails are the community's saved text (`base.mail_template`, edited by EEG admins under `/eeg/mailtemplates`, since 1.8.0) or the built-in default; mails from the EDA handlers go out through a background worker (since 1.14.0)
+- Supply gaps (since 1.28.0): when a metering point that was INACTIVE with an end date becomes ACTIVE again at the **same** member, the days in between are stored in `base.meteringpoint_gap` (see [Supply gaps](#supply-gaps))
 - Settlement interval change: `POST /eeg/settlementinterval` applies the rule of the change (since 1.16.0) and records it in `base.settlement_interval_change`
 - Energy-data request summary: a background check (every 5 minutes) writes one summary notification per multi-meter energy-data request (process `ENERGY_REQUEST`)
 
@@ -103,13 +104,23 @@ When adding support for a new EDA protocol or message code, the subscription lis
 
 The gRPC server (`services/grpcServer.go`, port `grpc-provider.port`) registers `RegisterEegService` (`register`, `eegExists`), `ApiService` (`MasterData_MeteringPoint`) and `AdminEegService` (`updateValue`) from `proto/*.proto`; admin-backend uses it for EEG registration and admin updates. As a client the backend calls eda-xp's `SendMailService` (`services.mail-server`).
 
+## Supply gaps
+
+Since 1.28.0 a metering point that was set INACTIVE with an end date and becomes ACTIVE again at the same member gets a **gap**: the days between the old end date and the new start (the day after `inactivesince` to the day before the new start, both included) are stored as one row in `base.meteringpoint_gap` (`tenant`, `metering_point_id`, `participant_id`, `gap_from`, `gap_to`, `created_at`), in the transaction of the reactivation. The energy export and the pre-billing check skip these days instead of counting them as L0 (see [energystore](energystore.md#supply-gaps)).
+
+- Recorded on the EDA answers, on the admin status update and when the grid operator's metering point list reactivates a metering point.
+- Not recorded when the new start is only a fallback: EDA rejection code 156, an activation without a date (confirm participant, admin status update) and a list entry without a start date reactivate as before. Nothing is recorded if the new start is the next day or earlier. A metering point that moves to another member needs no gap, the old participation simply ends. A gap with the same start is overwritten.
+- Earlier gaps are not backfilled.
+- The metering point JSON (participant list, single member, metering point endpoints) carries `participantState.gaps`, a list of `{"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}` (days included, ascending), always present, `[]` without a gap, read only. Older callers ignore the field.
+- admin-backend reads the table (read only); support corrects or deletes a gap through gRPC `AdminEegService.updateValue` with `UPDATE_CLASS SUPPLYGAP = 5`: required `tenant`, `participantId`, `meteringPoint` and `value["gapFrom"]` (start of the stored gap); `value["from"]` and `value["to"]` both given change the gap to that range, both absent or empty delete it. Dates are strictly `YYYY-MM-DD` (2026-11-31 is invalid). Replies in `UpdateEegReply.status`: `201` done; `400` invalid date, `from` after `to`, only one of `from`/`to`, or an overlap with another gap of the same metering point and member; `404` gap not found; `501` tenant, participant, metering point or `gapFrom` missing. A database error is returned as a gRPC error, like for the other update classes.
+
 ## Database access
 
 | Schema | Tables (key) | Operation |
 |--------|--------------|-----------|
-| `base` | `eeg`, `participant`, `contactdetail`, `address`, `bankaccount`, `meteringpoint`, `metering_partition_factor`, `tariff`, `processhistory`, `notification`, `gridoperators`, `mail_template`, `mail_template_file`, `settlement_interval_change`; views `activeMeteringPartition`, `activeTariff`, `billing_masterdata` (read by billing) | read/write |
+| `base` | `eeg`, `participant`, `contactdetail`, `address`, `bankaccount`, `meteringpoint`, `metering_partition_factor`, `tariff`, `processhistory`, `notification`, `gridoperators`, `mail_template`, `mail_template_file`, `settlement_interval_change`, `meteringpoint_gap` (since 1.28.0); views `activeMeteringPartition`, `activeTariff`, `billing_masterdata` (read by billing) | read/write |
 
-The Go layer talks to PostgreSQL via the jackc/pgx v5 driver together with jmoiron/sqlx, and SQL is built with doug-martin/goqu. Schema migrations are embedded from `migrations/` and run automatically on startup via golang-migrate v4 (`db.MigrateDB()` in `database/database.go`, called from `main()` in `server.go`; migration table in schema `base`). The target schema lives in `schema.sql` / `schema.hcl`; migration files are generated with Atlas (`atlas.hcl`, golang-migrate format, `migrations/atlas.sum`) and the three must be kept in sync. Every lock wait of the migrations is bounded to 60 s (since 1.17.0). Latest migration: `20261106100000_ec_zone_level_tech_fuel_code` (`base.eeg.ec_zone_level`, `base.meteringpoint.tech_code` / `fuel_code`, 1.16.0).
+The Go layer talks to PostgreSQL via the jackc/pgx v5 driver together with jmoiron/sqlx, and SQL is built with doug-martin/goqu. Schema migrations are embedded from `migrations/` and run automatically on startup via golang-migrate v4 (`db.MigrateDB()` in `database/database.go`, called from `main()` in `server.go`; migration table in schema `base`). The target schema lives in `schema.sql` / `schema.hcl`; migration files are generated with Atlas (`atlas.hcl`, golang-migrate format, `migrations/atlas.sum`) and the three must be kept in sync. Every lock wait of the migrations is bounded to 60 s (since 1.17.0). Latest migration: `20261212120000_meteringpoint_gap` (new table `base.meteringpoint_gap`, 1.28.0; no data migration, earlier gaps are not added; the down migration drops the table). Before it: `20261106100000_ec_zone_level_tech_fuel_code` (`base.eeg.ec_zone_level`, `base.meteringpoint.tech_code` / `fuel_code`, 1.16.0).
 
 Caveats from operational experience:
 

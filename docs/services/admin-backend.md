@@ -41,7 +41,7 @@ All routes sit under three prefixes (`vfeeg`, `eeg`, `admin`) and require the `s
 | `POST /eeg/account?tenant=<id>` | add a login to an existing EEG |
 | `GET /eeg/accounts?tenant=<id>` | list the logins of an EEG (name, e-mail, username, enabled, password not yet set) |
 | `GET /eeg/addTenant?tenant=<id>&email=<mail>` | add a tenant to an existing Keycloak user |
-| `POST /admin/master/update` | metering-point update (`PROCESSSTATUS`, `ACTIVESINCE`, `INACTIVESINCE`) via gRPC `AdminEegService.updateValue` |
+| `POST /admin/master/update` | metering-point update (`PROCESSSTATUS`, `ACTIVESINCE`, `INACTIVESINCE`, `SUPPLYGAP` since 1.6.0) via gRPC `AdminEegService.updateValue` |
 | `POST /admin/master/update/participant` | participant update (`PARTICIPANT`), same gRPC call |
 | `POST /admin/master/update/eeg` | EEG update (`EEG`), same gRPC call |
 
@@ -122,7 +122,12 @@ Practical follow-ups when working on this service:
 
 ## Database
 
-Uses Slick 3.5.1 with a HikariCP connection pool and the PostgreSQL driver (42.7.13 since 1.0.6), reading the `base` schema directly (`base.eeg`, `base.participant`, `base.meteringpoint`, `base.gridoperators`) for cross-tenant queries that the customer backend would scope down. Writes do not go through Slick: master-data updates and EEG registration go to the backend over gRPC.
+Uses Slick 3.5.1 with a HikariCP connection pool and the PostgreSQL driver (42.7.13 since 1.0.6), reading the `base` schema directly (`base.eeg`, `base.participant`, `base.meteringpoint`, `base.gridoperators`, and since 1.6.0 `base.meteringpoint_gap`) for cross-tenant queries that the customer backend would scope down. Writes do not go through Slick: master-data updates and EEG registration go to the backend over gRPC.
+
+Since 1.6.0 every metering point in the participant list (`GET /vfeeg/participants`) and in the read-back after `/admin/master/update` carries `gaps: [{"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}]`, ascending, `[]` without a gap, read from `base.meteringpoint_gap` (one query per tenant; read only, the table is owned by the backend). `SUPPLYGAP` changes or deletes a stored gap, the value passes through to the backend (see [backend](backend.md#supply-gaps)); there is no way to add a gap.
+
+!!! warning "Deploy order"
+    Roll out backend >= 1.28.0 (migration `20261212120000`, table and `SUPPLYGAP` class) **before** admin-backend 1.6.0 in every zone. Without the table every participant list answers 500.
 
 !!! note "No migrations in this repo"
     There is **no Flyway and no `MigrationRunner`** in admin-backend — it opens a Slick connection only. The database schema is managed elsewhere.
