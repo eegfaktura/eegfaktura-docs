@@ -74,6 +74,7 @@ Caddy in the customer-web container does **not** proxy these. The Ingress (typic
 
 - The run starts asynchronously: `POST /cash/api/billing` answers `202` (or `409` if a run is already active) with the run id; the SPA polls `GET /cash/api/billingRuns/{id}` every 2 s until `DONE`/`NEW` (preview) or `FAILED`, and shows the run's persisted `errorSummary` on failure. Opening the billing panel while a run is `RUNNING` attaches to that run.
 - Time-of-use tariffs (ZVT): for tariffs in mode "Zeitbasiert" the SPA sends the tariff time windows with the energystore report request, receives per-window sums (`buckets`) per metering point, and forwards buckets plus the windows echoed by energystore to billing. Simple tariffs never carry buckets.
+- Supply gaps (since web 1.40.0): the energy export and the pre-billing check pass the `gaps` of each metering point (from the backend's `participantState.gaps`, see [backend](backend.md#supply-gaps)) to energystore; with an older backend or energystore nothing breaks, gaps are just not applied. The check before billing warns `Werte in einer Versorgungslücke (<days>) – vor der Abrechnung klären` per metering point (from `gapValueDays`, see [energystore](energystore.md#supply-gaps)) and the load-curve card marks such bars with „!“. The metering-point pane lists the gaps read only.
 
 ## Runtime configuration
 

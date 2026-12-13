@@ -113,9 +113,9 @@ The customer SPA addresses energystore per EC; the tenant comes from a header (s
 | GET, POST | `/eeg/v2/{ecid}/load-curve-report` | load curve |
 | GET, POST | `/eeg/v2/{ecid}/combined-report` | several reports in one call |
 | POST | `/eeg/v2/{ecid}/summary` | period summary |
-| POST | `/eeg/v2/{ecid}/billing-check` | checks before billing (L3 quarter hours, gaps, community totals); read only |
+| POST | `/eeg/v2/{ecid}/billing-check` | checks before billing (L3 quarter hours, gaps, community totals); read only; optional `gaps` per metering point (since 1.15.0) |
 | GET | `/eeg/{ecid}/lastRecordDate` | end of the last stored period |
-| POST | `/eeg/{ecid}/excel/report/download` | energy export as XLSX download; with `"summaryOnly": true` only the sheet „Summary“, without „Energiedaten“ (since 1.14.0) |
+| POST | `/eeg/{ecid}/excel/report/download` | energy export as XLSX download; with `"summaryOnly": true` only the sheet „Summary“, without „Energiedaten“ (since 1.14.0); optional `gaps` per metering point (since 1.15.0, see [Supply gaps](#supply-gaps)) |
 
 Two further routes, `POST /query/rawdata` and `POST /query/{ecid}/metadata`, use Basic auth (`ProtectApi`, see [Auth](#auth)). GraphQL (`/query`) offers the query `lastEnergyDate` and the mutation `singleUpload` (Excel import).
 
@@ -126,6 +126,15 @@ The mail export `POST /eeg/{ecid}/excel/export/{year}/{month}` and the setting `
 Since 1.7.0 the participant report accepts up to two time windows per metering point (`timeWindows: [{key: T1|T2, from: "HH:MM", to: "HH:MM"}]`, 15-min raster); the response then carries per-window sums (`report.buckets: [{key: BASE|T1|T2, kWh}]`). Invalid windows → 400. energystore has no tariff or price knowledge.
 
 The report response is the matrix shape consumed by the SPA's chart code. See [reference/obis-codes](../reference/obis-codes.md) for the field-name caveat (`allocated` = EEG share, `consumed` = EVU share — counter-intuitive).
+
+### Supply gaps
+
+Since 1.15.0 the energy export (`excel/report/download`) and `billing-check` accept an optional `gaps: [{from, to}]` per metering point entry (epoch ms of the local start of day, `to` = last gap day, inclusive, like `activeSince` / `inactiveSince`). The caller (web) takes them from the backend's `participantState.gaps`; the JSON `report` route does not read them. A request with a gap whose `from` is after its `to`, or with more than 100 gaps for one metering point, is answered with 400. Older callers send none and get the former behaviour.
+
+- A quarter hour inside a gap without a value counts like one outside the active period: no sums, no L0 / L2 / L3 counts, completeness and missing days are not affected, the cells in the sheet „Energiedaten“ stay empty. Days are compared as local calendar days.
+- A gap never hides a value. A quarter hour inside a gap with a quality other than L0 and a value other than 0 is a **gap value** and counts like a normal active one. Zeros count as no value, because the Excel import writes empty cells as L1 zeros.
+- `billing-check` returns the days with gap values as `gapValueDays` (`YYYY-MM-DD`, chronological, per metering point entry, `[]` if none); gap days are not counted as missing.
+- The Excel marks gap values in the L3 colour: the metering-point cell in „Summary“ with a note `Werte in Versorgungslücke: <days> – klären`, and the quarter hours in „Energiedaten“.
 
 ## Auth
 

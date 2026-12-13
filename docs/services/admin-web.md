@@ -61,7 +61,7 @@ Three-column layout:
 | middle | EEG selector — card list with search | `GET /vfeeg/eeg` |
 | right top | EEG header strip: name / mode / online / settlement (read only since 1.3.0, it changes only in web) / contact / area | inline edit → `POST /admin/master/update/eeg` |
 | right middle | Members data grid: first/last name, status, business role, actions | `GET /vfeeg/participants?tenant=<id>` |
-| right bottom | Member detail: metering points — id, direction, state, process status (pencil), active / inactive (pencils) | inline edit → `POST /admin/master/update` |
+| right bottom | Member detail: metering points — id, direction, state, process status (pencil), active / inactive (pencils), gaps (since 1.9.0) | inline edit → `POST /admin/master/update` |
 
 Inline edits open small dialogs and POST to one of three admin endpoints based on the `updateClass` discriminator:
 
@@ -70,6 +70,9 @@ Inline edits open small dialogs and POST to one of three admin endpoints based o
 | `EEG` | `/admin/master/update/eeg` | per-EEG settings |
 | `PARTICIPANT` | `/admin/master/update/participant` | member properties |
 | `PROCESSSTATUS`, `ACTIVESINCE`, `INACTIVESINCE` | `/admin/master/update` | metering-point properties |
+| `SUPPLYGAP` | `/admin/master/update` | change or delete a stored supply gap (since 1.9.0) |
+
+The metering-point grid has a column „Lücken“ (since 1.9.0) with the stored supply gaps as „TT.MM.JJJJ – TT.MM.JJJJ“, separated by „, “. A click opens a dialog per gap to change its range or delete it (after a confirmation); a new gap cannot be added, gaps are recorded by the backend when a metering point is reactivated (see [backend](backend.md#supply-gaps)). A refused change (400, 404, 501) is shown as a readable message. Roll out after backend 1.28.0 and admin-backend 1.6.0.
 
 The business-role editor is commented out in the code; admin-backend's `updateClass` enum has no `BUSINESSROLE` or `METER` value.
 
